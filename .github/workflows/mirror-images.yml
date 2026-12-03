@@ -1,0 +1,65 @@
+name: mirror-images
+
+# v3 六个服务镜像是「上游私有基线 + 本仓库 patch/ 覆盖」的产物，
+# 无法从零构建（上游已删除可用旧版）。fork 到别的账号时用这个把镜像搬到新 namespace。
+#
+# 前提：源包可读（public），或配置 secret SOURCE_TOKEN（有 read:packages 的 PAT）。
+on:
+  workflow_dispatch:
+    inputs:
+      source_owner:
+        description: "源 GHCR owner（默认 xiguazhu1998）"
+        required: false
+        default: "xiguazhu1998"
+      tag:
+        description: "镜像 tag"
+        required: false
+        default: "2026.11.29"
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Lowercase owner
+        id: owner
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR (target)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to GHCR (source, optional)
+        if: ${{ env.SOURCE_TOKEN != '' }}
+        uses: docker/login-action@v3
+        env:
+          SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ inputs.source_owner }}
+          password: ${{ secrets.SOURCE_TOKEN }}
+
+      - name: Mirror images
+        env:
+          SRC: ${{ inputs.source_owner }}
+          TAG: ${{ inputs.tag }}
+          DST: ${{ steps.owner.outputs.owner }}
+        run: |
+          set -e
+          for svc in config user media gateway frontend license-agent license-center; do
+            echo "== $svc"
+            docker pull  "ghcr.io/$SRC/yiyi-media-$svc:$TAG"
+            docker tag   "ghcr.io/$SRC/yiyi-media-$svc:$TAG" "ghcr.io/$DST/yiyi-media-$svc:$TAG"
+            docker push  "ghcr.io/$DST/yiyi-media-$svc:$TAG"
+            docker tag   "ghcr.io/$SRC/yiyi-media-$svc:$TAG" "ghcr.io/$DST/yiyi-media-$svc:latest"
+            docker push  "ghcr.io/$DST/yiyi-media-$svc:latest"
+          done
+          echo "=== done"

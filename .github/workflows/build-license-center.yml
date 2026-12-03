@@ -1,0 +1,46 @@
+name: build-license-center
+
+# 授权中心是纯标准库 Python，无上游依赖，fork 后可独立构建到自己的 namespace。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "license-center/**"
+      - ".github/workflows/build-license-center.yml"
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lowercase owner
+        id: owner
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push license-center
+        uses: docker/build-push-action@v6
+        with:
+          context: license-center
+          file: license-center/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.owner.outputs.owner }}/yiyi-media-license-center:2026.11.29
+            ${{ env.REGISTRY }}/${{ steps.owner.outputs.owner }}/yiyi-media-license-center:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
